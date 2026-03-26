@@ -1,12 +1,12 @@
 package melonslise.locks.client.gui.sprite;
 
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 
 //存储纹理
-@OnlyIn(Dist.CLIENT)
+@Environment(EnvType.CLIENT)
 public class TextureInfo
 {
 	public int startX, startY, width, height, canvasWidth, canvasHeight;

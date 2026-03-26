@@ -1,19 +1,14 @@
 package melonslise.locks.common.util;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonSyntaxException;
-import melonslise.locks.common.config.LocksCommonConfig;
-import melonslise.locks.common.init.LocksCapabilities;
-import melonslise.locks.mixin.accessor.ForgeHooksAccessor;
+import melonslise.locks.common.config.LocksConfig;
+import melonslise.locks.common.init.LocksComponents;
 import melonslise.locks.mixin.accessor.LootPoolAccessor;
 import melonslise.locks.mixin.accessor.LootTableAccessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.util.GsonHelper;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -25,49 +20,31 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
-import net.minecraft.world.level.storage.loot.LootDataType;
 import net.minecraft.world.level.storage.loot.LootPool;
 import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
-import java.nio.charset.StandardCharsets;
-import java.util.Deque;
+import java.util.List;
 import java.util.Random;
 import java.util.stream.Stream;
 
 import static net.minecraft.world.level.block.state.properties.BlockStateProperties.*;
-import static net.minecraft.world.level.block.state.properties.DoorHingeSide.LEFT;
-import static net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER;
+import static net.minecraft.world.level.block.state.properties.DoorHingeSide.*;
+import static net.minecraft.world.level.block.state.properties.DoubleBlockHalf.*;
 
 public final class LocksUtil {
     public static ResourceManager resourceManager;
 
-    public static Constructor<?> lootTableContextConstructor;
-
-    static {
-        try {
-            lootTableContextConstructor = Class.forName("net.minecraftforge.common.ForgeHooks$LootTableContext").getDeclaredConstructor(ResourceLocation.class, boolean.class);
-            lootTableContextConstructor.setAccessible(true);
-        } catch (SecurityException | IllegalArgumentException | NoSuchMethodException | ClassNotFoundException e) {
-            e.printStackTrace();
-        }
-    }
-
     private LocksUtil() {
     }
 
-    public static void shuffle(byte[] array, Random rng) {
-        for (int a = array.length - 1; a > 0; --a) {
+    public static void shuffle(List<Byte> array, Random rng) {
+        for (int a = array.size() - 1; a > 0; --a) {
             int index = rng.nextInt(a + 1);
-            byte temp = array[index];
-            array[index] = array[a];
-            array[a] = temp;
+            byte temp = array.get(index);
+            array.set(index, array.get(a));
+            array.set(a, temp);
         }
     }
 
@@ -88,12 +65,16 @@ public final class LocksUtil {
         }
         int x1 = settings.getRotationPivot().getX();
         int z1 = settings.getRotationPivot().getZ();
-        return switch (settings.getRotation()) {
-            case COUNTERCLOCKWISE_90 -> new BlockPos(x1 - z1 + z, y, x1 + z1 - x + 1);
-            case CLOCKWISE_90 -> new BlockPos(x1 + z1 - z + 1, y, z1 - x1 + x);
-            case CLOCKWISE_180 -> new BlockPos(x1 + x1 - x + 1, y, z1 + z1 - z + 1);
-            default -> new BlockPos(x, y, z);
-        };
+        switch (settings.getRotation()) {
+            case COUNTERCLOCKWISE_90:
+                return new BlockPos(x1 - z1 + z, y, x1 + z1 - x + 1);
+            case CLOCKWISE_90:
+                return new BlockPos(x1 + z1 - z + 1, y, z1 - x1 + x);
+            case CLOCKWISE_180:
+                return new BlockPos(x1 + x1 - x + 1, y, z1 + z1 - z + 1);
+            default:
+                return new BlockPos(x, y, z);
+        }
     }
 
     public static AttachFace faceFromDir(Direction dir) {
@@ -117,40 +98,40 @@ public final class LocksUtil {
         return new Vec3((bb.minX + bb.maxX + (bb.maxX - bb.minX) * dir.getX()) * 0.5d, (bb.minY + bb.maxY + (bb.maxY - bb.minY) * dir.getY()) * 0.5d, (bb.minZ + bb.maxZ + (bb.maxZ - bb.minZ) * dir.getZ()) * 0.5d);
     }
 
-    public static LootTable lootTableFrom(ResourceLocation loc) throws IOException, InstantiationException, IllegalAccessException, IllegalArgumentException, InvocationTargetException {
-        // JsonElement json = GsonHelper.fromJson(LootTableManager.GSON, new BufferedReader(new InputStreamReader(resourceManager.getResource(loc).getInputStream(), StandardCharsets.UTF_8)), JsonElement.class);
+    //   public static LootTable lootTableFrom(ResourceLocation loc) throws IOException, InstantiationException, IllegalAccessException, IllegalArgumentException, InvocationTargetException {
+    // JsonElement json = GsonHelper.fromJson(LootTableManager.GSON, new BufferedReader(new InputStreamReader(resourceManager.getResource(loc).getInputStream(), StandardCharsets.UTF_8)), JsonElement.class);
 
-        JsonElement json = GsonHelper.fromJson(LootDataType.TABLE.parser(), new BufferedReader(new InputStreamReader(resourceManager.getResource(loc).orElseThrow().open(), StandardCharsets.UTF_8)), JsonElement.class);
-        Deque que = ForgeHooksAccessor.getLootContext().get();
-        Object lootCtx = lootTableContextConstructor.newInstance(loc, false);
-        try {
-            que.push(lootCtx);
-            return LootDataType.TABLE.parser().fromJson(json, LootTable.class);
-        } catch (JsonSyntaxException e) {
-            throw e;
-        } finally // Still executes even if catch throws according to SO!
-        {
-            que.pop();
-        }
-    }
+//        JsonElement json = GsonHelper.fromJson(LootDataType.TABLE.parser(), new BufferedReader(new InputStreamReader(resourceManager.getResource(loc).orElseThrow().open(), StandardCharsets.UTF_8)), JsonElement.class);
+//        Deque que = ForgeHooksAccessor.getLootContext().get();
+//        Object lootCtx = lootTableContextConstructor.newInstance(loc, false);
+//        try {
+//            que.push(lootCtx);
+//            return LootDataType.TABLE.parser().fromJson(json, LootTable.class);
+//        } catch (JsonSyntaxException e) {
+//            throw e;
+//        } finally // Still executes even if catch throws according to SO!
+//        {
+//            que.pop();
+//        }
+    //   }
 
     // Only merges entries, not conditions and functions
     public static LootTable mergeEntries(LootTable table, LootTable inject) {
+        List<LootPool> list = ((LootTableAccessor) table).getPools();
         for (LootPool injectPool : ((LootTableAccessor) inject).getPools()) {
-            LootPool pool = table.getPool(injectPool.getName());
-            if (pool == null)
-                table.addPool(injectPool);
-            else
-                ((LootPoolAccessor) pool).getEntries().addAll(((LootPoolAccessor) injectPool).getEntries());
+            if (list.contains(injectPool)) {
+                ((LootPoolAccessor) injectPool).getEntries().addAll(((LootPoolAccessor) injectPool).getEntries().build());
+            } else {
+                list.add(injectPool);
+            }
         }
+        ((LootTableAccessor) inject).setPools(list);
         return table;
     }
 
     public static Stream<Lockable> intersecting(Level world, BlockPos pos) {
-        return world.getCapability(LocksCapabilities.LOCKABLE_HANDLER).lazyMap(
-                cap -> cap.getInChunk(pos).values().stream().filter(
-                        lkb -> lkb.bb.intersects(pos)
-                )).orElse(Stream.empty()
+        return LocksComponents.LOCKABLE_HANDLER.get(world).getInChunk(pos).values().stream().filter(
+                lkb -> lkb.bb.intersects(pos)
         );
     }
 
@@ -169,15 +150,15 @@ public final class LocksUtil {
     public static Lockable lockWhenGen(LevelAccessor levelAccessor, ServerLevel level, BlockPos blockPos, RandomSource randomSource) {
         BlockState state = levelAccessor.getBlockState(blockPos);
         Block block = state.getBlock();
-        if (!LocksCommonConfig.canGen(randomSource, block)) return null;
+        if (!LocksConfig.canGen(randomSource, block)) return null;
         BlockPos pos1 = blockPos;
-        Direction dir;
+        Direction dir = null;
         if (state.hasProperty(FACING)) {
             dir = state.getValue(FACING);
         } else if (state.hasProperty(HORIZONTAL_FACING)) {
             dir = state.getValue(HORIZONTAL_FACING);
         }else{
-            dir = Direction.DOWN;
+            return null;
         }
 
         if (state.hasProperty(CHEST_TYPE)) {
@@ -205,10 +186,9 @@ public final class LocksUtil {
             }
         }
         Cuboid6i bb = new Cuboid6i(blockPos, pos1);
-        ItemStack stack = LocksCommonConfig.getRandomLock(randomSource);
-        Lock lock = Lock.from(stack);
+        ItemStack stack = LocksConfig.getRandomLock(randomSource);
+        Lock lock = Lock.gen(stack);
         Transform tr = Transform.fromDirection(dir, dir);
-        if (tr == null) tr = Transform.NORTH_UP;
         return new Lockable(bb, lock, tr, stack, level);
     }
 

@@ -14,7 +14,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 
 @Mixin(WorldGenRegion.class)
 public class WorldGenRegionMixin {
@@ -22,10 +21,11 @@ public class WorldGenRegionMixin {
     @Final
     private ServerLevel level;
 
-    @Inject(method = "setBlock", at = @At(value = "RETURN", ordinal = 1), locals = LocalCapture.CAPTURE_FAILSOFT)
-    public void lockBlock(BlockPos blockPos, BlockState state, int pFlags, int pRecursionLeft, CallbackInfoReturnable<Boolean> cir, ChunkAccess chunkaccess, BlockState pState) {
+    @Inject(method = "setBlock", at = @At(value = "RETURN", ordinal = 1))
+    public void lockBlock(BlockPos blockPos, BlockState blockState, int i, int j, CallbackInfoReturnable<Boolean> cir) {
         ServerLevel level = this.level;
         RandomSource randomSource = RandomSource.create();
-        LocksUtil.lockChunk((LevelAccessor) this, level, blockPos, randomSource, chunkaccess);
+        ChunkAccess chunkAccess = ((WorldGenRegion)(Object)this).getChunk(blockPos);
+        LocksUtil.lockChunk((LevelAccessor) this, level, blockPos, randomSource, chunkAccess);
     }
 }

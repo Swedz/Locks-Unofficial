@@ -1,18 +1,21 @@
 package melonslise.locks.common.item;
 
 import melonslise.locks.Locks;
-import melonslise.locks.common.capability.ILockableHandler;
-import melonslise.locks.common.capability.ISelection;
+import melonslise.locks.common.components.interfaces.ILockableHandler;
+import melonslise.locks.common.components.interfaces.ISelection;
 import melonslise.locks.common.config.LocksServerConfig;
-import melonslise.locks.common.init.LocksCapabilities;
+import melonslise.locks.common.init.LocksComponents;
 import melonslise.locks.common.init.LocksSoundEvents;
 import melonslise.locks.common.util.Cuboid6i;
 import melonslise.locks.common.util.Lock;
 import melonslise.locks.common.util.Lockable;
 import melonslise.locks.common.util.Transform;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundSource;
@@ -22,6 +25,7 @@ import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.ChestBlock;
@@ -30,8 +34,6 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.block.state.properties.DoorHingeSide;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 
 import java.util.List;
 
@@ -53,12 +55,12 @@ public class LockItem extends LockingItem
 
 	public static boolean isOpen(ItemStack stack)
 	{
-		return stack.getOrCreateTag().getBoolean(KEY_OPEN);
+		return stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag().getBoolean(KEY_OPEN);
 	}
 
 	public static void setOpen(ItemStack stack, boolean open)
 	{
-		stack.getOrCreateTag().putBoolean(KEY_OPEN, open);
+		stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).getUnsafe().putBoolean(KEY_OPEN, open);
 	}
 
 	public static final String KEY_LENGTH = "Length";
@@ -66,7 +68,7 @@ public class LockItem extends LockingItem
 	// WARNING: EXPECTS LOCKITEM STACK
 	public static byte getOrSetLength(ItemStack stack)
 	{
-		CompoundTag nbt = stack.getOrCreateTag();
+		CompoundTag nbt = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
 		if(!nbt.contains(KEY_LENGTH))
 			nbt.putByte(KEY_LENGTH, (byte) ((LockItem) stack.getItem()).length);
 		return nbt.getByte(KEY_LENGTH);
@@ -83,7 +85,7 @@ public class LockItem extends LockingItem
 	{
 		Level world = ctx.getLevel();
 		BlockPos pos = ctx.getClickedPos();
-		if (!LocksServerConfig.canLock(world, pos) ||  ctx.getLevel().getCapability(LocksCapabilities.LOCKABLE_HANDLER).orElse(null).getInChunk(pos).values().stream().anyMatch(lkb -> lkb.bb.intersects(pos)))
+		if (!LocksServerConfig.canLock(world, pos) ||  LocksComponents.LOCKABLE_HANDLER.get(ctx.getLevel()).getInChunk(pos).values().stream().anyMatch(lkb -> lkb.bb.intersects(pos)))
 			return InteractionResult.PASS;
 		return LocksServerConfig.EASY_LOCK.get() ? this.easyLock(ctx) : this.freeLock(ctx);
 	}
@@ -92,7 +94,9 @@ public class LockItem extends LockingItem
 	{
 		Player player = ctx.getPlayer();
 		BlockPos pos = ctx.getClickedPos();
-		ISelection select = player.getCapability(LocksCapabilities.SELECTION).orElse(null);
+		if(player ==null)
+			return InteractionResult.PASS;
+        ISelection select = LocksComponents.SELECTION.get(player);
 		BlockPos pos1 = select.get();
 		if (pos1 == null)
 			select.set(pos);
@@ -101,14 +105,14 @@ public class LockItem extends LockingItem
 			Level world = ctx.getLevel();
 			select.set(null);
 			// FIXME Go through the add checks here as well
-			world.playSound(player, pos, LocksSoundEvents.LOCK_CLOSE.get(), SoundSource.BLOCKS, 1f, 1f);
+			world.playSound(player, pos, LocksSoundEvents.LOCK_CLOSE, SoundSource.BLOCKS, 1f, 1f);
 			if (world.isClientSide)
 				return InteractionResult.SUCCESS;
 			ItemStack stack = ctx.getItemInHand();
 			ItemStack lockStack = stack.copy();
 			lockStack.setCount(1);
-			ILockableHandler handler = world.getCapability(LocksCapabilities.LOCKABLE_HANDLER).orElse(null);
-			if (!handler.add(new Lockable(new Cuboid6i(pos1, pos), Lock.from(stack), Transform.fromDirection(ctx.getClickedFace(), player.getDirection().getOpposite()), lockStack, world)))
+			ILockableHandler handler = LocksComponents.LOCKABLE_HANDLER.get(world);
+			if (!handler.add(new Lockable(new Cuboid6i(pos1, pos), Lock.from(stack), Transform.fromDirection(ctx.getClickedFace(), player.getDirection().getOpposite()), lockStack, world),world))
 				return InteractionResult.PASS;
 			if (!player.isCreative())
 				stack.shrink(1);
@@ -121,7 +125,7 @@ public class LockItem extends LockingItem
 		Player player = ctx.getPlayer();
 		Level world = ctx.getLevel();
 		BlockPos pos = ctx.getClickedPos();
-		world.playSound(player, pos, LocksSoundEvents.LOCK_CLOSE.get(), SoundSource.BLOCKS, 1f, 1f);
+		world.playSound(player, pos, LocksSoundEvents.LOCK_CLOSE, SoundSource.BLOCKS, 1f, 1f);
 		if(world.isClientSide) return InteractionResult.SUCCESS;
 		BlockState state = world.getBlockState(pos);
 		BlockPos pos1 = pos;
@@ -142,8 +146,10 @@ public class LockItem extends LockingItem
 		ItemStack stack = ctx.getItemInHand();
 		ItemStack lockStack = stack.copy();
 		lockStack.setCount(1);
-		ILockableHandler handler = world.getCapability(LocksCapabilities.LOCKABLE_HANDLER).orElse(null);
-		if (!handler.add(new Lockable(new Cuboid6i(pos, pos1), Lock.from(stack), Transform.fromDirection(ctx.getClickedFace(), player.getDirection().getOpposite()), lockStack, world)))
+		ILockableHandler handler = LocksComponents.LOCKABLE_HANDLER.get(world);
+		Lockable lockable = new Lockable(new Cuboid6i(pos, pos1), Lock.from(stack), Transform.fromDirection(ctx.getClickedFace(), player.getDirection().getOpposite()), lockStack, world);
+		//Locks.LOGGER.info(lockable.bb.toString(), lockable.lock.id);
+		if (!handler.add(lockable,world))
 			return InteractionResult.PASS;
 		if (!player.isCreative())
 			stack.shrink(1);
@@ -157,7 +163,7 @@ public class LockItem extends LockingItem
 		if(!isOpen(stack))
 			return super.use(world, player, hand);
 		setOpen(stack, false);
-		world.playSound(player, player.getX(), player.getY(), player.getZ(), LocksSoundEvents.PIN_MATCH.get(), SoundSource.PLAYERS, 1f, 1f);
+		world.playSound(player, player.getX(), player.getY(), player.getZ(), LocksSoundEvents.PIN_MATCH, SoundSource.PLAYERS, 1f, 1f);
 		return super.use(world, player, hand);
 	}
 
@@ -173,11 +179,12 @@ public class LockItem extends LockingItem
 		return this.enchantmentValue;
 	}
 
-	@OnlyIn(Dist.CLIENT)
+	@Environment(EnvType.CLIENT)
 	@Override
-	public void appendHoverText(ItemStack stack, Level world, List<Component> lines, TooltipFlag flag)
+	public void appendHoverText(ItemStack stack, TooltipContext tooltipContext, List<Component> lines, TooltipFlag flag)
 	{
-		super.appendHoverText(stack, world, lines, flag);
-		lines.add(Component.translatable(Locks.ID + ".tooltip.length", ItemStack.ATTRIBUTE_MODIFIER_FORMAT.format(stack.hasTag() && stack.getTag().contains(KEY_LENGTH) ? stack.getTag().getByte(KEY_LENGTH) : this.length)).withStyle(ChatFormatting.DARK_GREEN));
+		super.appendHoverText(stack, tooltipContext, lines, flag);
+		CompoundTag compoundTag = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+		lines.add(Component.translatable(Locks.ID + ".tooltip.length", compoundTag.contains(KEY_LENGTH) ? compoundTag.getFloat(KEY_LENGTH) : this.length).withStyle(ChatFormatting.DARK_GREEN));
 	}
 }

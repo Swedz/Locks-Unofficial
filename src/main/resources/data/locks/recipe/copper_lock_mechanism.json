@@ -1,0 +1,24 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"pattern":
+	[
+		"SSS",
+		"III",
+		"III"
+	],
+	"key":
+	{
+		"S":
+		{
+			"item": "locks:spring"
+		},
+		"I":
+		{
+			"item": "minecraft:copper_ingot"
+		}
+	},
+	"result":
+	{
+		"id": "locks:copper_lock_mechanism"
+	}
+}

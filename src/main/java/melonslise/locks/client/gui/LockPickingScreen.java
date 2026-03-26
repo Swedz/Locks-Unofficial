@@ -7,29 +7,35 @@ import melonslise.locks.Locks;
 import melonslise.locks.client.gui.sprite.SpringSprite;
 import melonslise.locks.client.gui.sprite.Sprite;
 import melonslise.locks.client.gui.sprite.TextureInfo;
-import melonslise.locks.client.gui.sprite.action.*;
+import melonslise.locks.client.gui.sprite.action.AccelerateAction;
+import melonslise.locks.client.gui.sprite.action.FadeAction;
+import melonslise.locks.client.gui.sprite.action.IAction;
+import melonslise.locks.client.gui.sprite.action.MoveAction;
+import melonslise.locks.client.gui.sprite.action.WaitAction;
 import melonslise.locks.common.container.LockPickingContainer;
-import melonslise.locks.common.init.LocksNetwork;
 import melonslise.locks.common.network.toserver.TryPinPacket;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
-import net.minecraftforge.registries.ForgeRegistries;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BiConsumer;
 
-@OnlyIn(Dist.CLIENT)
+
+@Environment(EnvType.CLIENT)
 public class LockPickingScreen extends AbstractContainerScreen<LockPickingContainer> {
     public static final Component HINT = Component.translatable(Locks.ID + ".gui.lockpicking.open");
 
@@ -71,6 +77,11 @@ public class LockPickingScreen extends AbstractContainerScreen<LockPickingContai
     protected int currPin;
 
     protected boolean frozen = true;
+    @Nullable
+    private Boolean reiOverlayVisible;
+    private boolean pendingPickClick;
+    private double clickStartX;
+    private double clickStartY;
 
     public LockPickingScreen(LockPickingContainer cont, Inventory inv, Component title) {
         super(cont, inv, title);
@@ -98,7 +109,7 @@ public class LockPickingScreen extends AbstractContainerScreen<LockPickingContai
     }
 
     public static ResourceLocation getTextureFor(ItemStack stack) {
-        return new ResourceLocation(Locks.ID, "textures/gui/" + ForgeRegistries.ITEMS.getKey(stack.getItem()).getPath() + ".png");
+        return ResourceLocation.fromNamespaceAndPath(Locks.ID, "textures/gui/" + BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath() + ".png");
     }
 
     public Sprite addSprite(Sprite sprite) {
@@ -113,18 +124,25 @@ public class LockPickingScreen extends AbstractContainerScreen<LockPickingContai
 
     @Override
     public void render(GuiGraphics pGuiGraphics, int pMouseX, int pMouseY, float pPartialTick) {
-        this.renderBackground(pGuiGraphics);
+        this.renderBackground(pGuiGraphics, pMouseX, pMouseY, pPartialTick);
         super.render(pGuiGraphics, pMouseX, pMouseY, pPartialTick);
     }
     // 初始化
     @Override
     protected void init() {
         super.init();
+        this.reiOverlayVisible = melonslise.locks.client.util.ReiOverlayCompat.captureAndHide();
+    }
+
+    @Override
+    public void removed() {
+        melonslise.locks.client.util.ReiOverlayCompat.restore(this.reiOverlayVisible);
+        super.removed();
     }
 
     @Override
     protected void renderBg(GuiGraphics guiGraphics, float partialTick, int mouseX, int mouseY) {
-        float pt = this.minecraft.getFrameTime(); // idk why, but partialTick looks laggy AF... Use getFrameTime instead!
+        float pt = partialTick;
         int cornerX = (this.width - this.imageWidth) / 2;
         int cornerY = (this.height - this.imageHeight) / 2;
 
@@ -187,16 +205,26 @@ public class LockPickingScreen extends AbstractContainerScreen<LockPickingContai
         this.lockPick.posX = 10 - LOCK_PICK_TEX.width + Mth.clamp(this.lockPick.posX - 10 + LOCK_PICK_TEX.width, 0, (this.length - 1) * (COLUMN_TEX.width + INNER_WALL_TEX.width));
     }
 
+    protected void setPickFromMouse(double mouseX) {
+        int cornerX = (this.width - this.imageWidth) / 2;
+        float localX = (float) (mouseX - cornerX) / 2f;
+        float effectiveX = localX - FRONT_WALL_TEX.width - 1f;
+        float max = (this.length - 1) * (COLUMN_TEX.width + INNER_WALL_TEX.width);
+        effectiveX = Mth.clamp(effectiveX, 0f, max);
+        this.lockPick.posX = effectiveX + 10 - LOCK_PICK_TEX.width;
+        this.lockPick.speedX = 0;
+    }
+
     @Override
     public boolean keyPressed(int key, int scan, int modifier) {
         if (this.frozen)
             return super.keyPressed(key, scan, modifier);
-        ;
-        if (key == this.minecraft.options.keyLeft.getKey().getValue())
+
+        if (key == this.minecraft.options.keyLeft.key.getValue())
             this.lockPick.speedX = -4;
-        else if (key == this.minecraft.options.keyRight.getKey().getValue())
+        else if (key == this.minecraft.options.keyRight.key.getValue())
             this.lockPick.speedX = 4;
-        else if (key == this.minecraft.options.keyUp.getKey().getValue() && !this.lockPick.isExecuting() && this.pullPin(this.getSelectedPin()))
+        else if (key == this.minecraft.options.keyUp.key.getValue() && !this.lockPick.isExecuting() && this.pullPin(this.getSelectedPin()))
             this.lockPick.execute(MoveAction.at(0f, -2.5f).time(3), MoveAction.at(0f, 2.5f).time(3));
         return super.keyPressed(key, scan, modifier);
     }
@@ -205,9 +233,57 @@ public class LockPickingScreen extends AbstractContainerScreen<LockPickingContai
     public boolean keyReleased(int key, int scan, int modifier) {
         if (this.frozen)
             return super.keyReleased(key, scan, modifier);
-        if (key == this.minecraft.options.keyLeft.getKey().getValue() || key == this.minecraft.options.keyRight.getKey().getValue())
+        if (key == this.minecraft.options.keyLeft.key.getValue() || key == this.minecraft.options.keyRight.key.getValue())
             this.lockPick.speedX = 0;
         return super.keyReleased(key, scan, modifier);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (this.frozen)
+            return super.mouseClicked(mouseX, mouseY, button);
+        if (button == 0) {
+            this.pendingPickClick = true;
+            this.clickStartX = mouseX;
+            this.clickStartY = mouseY;
+            return true;
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    @Override
+    public void mouseMoved(double mouseX, double mouseY) {
+        if (!this.frozen)
+            this.setPickFromMouse(mouseX);
+        super.mouseMoved(mouseX, mouseY);
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (this.frozen)
+            return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        if (button == 0) {
+            double dx = mouseX - this.clickStartX;
+            double dy = mouseY - this.clickStartY;
+            if (this.pendingPickClick && (dx * dx + dy * dy) > 9d)
+                this.pendingPickClick = false;
+            this.setPickFromMouse(mouseX);
+            return true;
+        }
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (this.frozen)
+            return super.mouseReleased(mouseX, mouseY, button);
+        if (button == 0) {
+            if (this.pendingPickClick && !this.lockPick.isExecuting() && this.pullPin(this.getSelectedPin()))
+                this.lockPick.execute(MoveAction.at(0f, -2.5f).time(3), MoveAction.at(0f, 2.5f).time(3));
+            this.pendingPickClick = false;
+            return true;
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     protected int getSelectedPin() {
@@ -218,7 +294,7 @@ public class LockPickingScreen extends AbstractContainerScreen<LockPickingContai
         if (this.pins[pin])
             return false;
         this.currPin = pin;
-        LocksNetwork.MAIN.sendToServer(new TryPinPacket((byte) pin));
+        ClientPlayNetworking.send(new TryPinPacket((byte) pin));
         return true;
     }
 

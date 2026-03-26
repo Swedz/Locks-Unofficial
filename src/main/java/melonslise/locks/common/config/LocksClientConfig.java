@@ -1,18 +1,21 @@
 package melonslise.locks.common.config;
 
-import net.minecraftforge.common.ForgeConfigSpec;
+import java.util.function.Supplier;
 
 public final class LocksClientConfig {
-    public static final ForgeConfigSpec SPEC;
+    public static final Supplier<Boolean> DEAF_MODE = () -> true;
+    public static final Supplier<Boolean> OVERLAY = () -> true;
+    // TODO config
+    /*public static final ModConfigSpec SPEC;
 
-    public static final ForgeConfigSpec.BooleanValue DEAF_MODE;
-    public static final ForgeConfigSpec.BooleanValue OVERLAY;
+    public static final ModConfigSpec.BooleanValue DEAF_MODE;
+    public static final ModConfigSpec.BooleanValue OVERLAY;
 
     private LocksClientConfig() {
     }
 
     static {
-        ForgeConfigSpec.Builder cfg = new ForgeConfigSpec.Builder();
+        ModConfigSpec.Builder cfg = new ModConfigSpec.Builder();
 
         DEAF_MODE = cfg
                 .comment("Display visual feedback when trying to use a locked block for certain hearing impaired individuals")
@@ -25,5 +28,5 @@ public final class LocksClientConfig {
                 .define("Show Overlay", true);
 
         SPEC = cfg.build();
-    }
+    }*/
 }

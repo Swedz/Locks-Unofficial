@@ -1,16 +1,15 @@
 package melonslise.locks.mixin;
 
-import melonslise.locks.common.capability.ILockableHandler;
-import melonslise.locks.common.capability.ILockableStorage;
-import melonslise.locks.common.init.LocksCapabilities;
-import melonslise.locks.common.init.LocksNetwork;
+import melonslise.locks.common.components.interfaces.ILockableHandler;
+import melonslise.locks.common.components.interfaces.ILockableStorage;
+import melonslise.locks.common.init.LocksComponents;
 import melonslise.locks.common.network.toclient.AddLockableToChunkPacket;
 import melonslise.locks.common.util.ILockableProvider;
 import melonslise.locks.common.util.Lockable;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.ProtoChunk;
-import net.minecraftforge.network.PacketDistributor;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -23,15 +22,22 @@ public class ChunkMixin
 	private void init(ServerLevel world, ProtoChunk pChunk, LevelChunk.PostLoadProcessor pPostLoad, CallbackInfo ci)
 	{
 		LevelChunk ch = (LevelChunk) (Object) this;
-		ILockableStorage st = ch.getCapability(LocksCapabilities.LOCKABLE_STORAGE).orElse(null);
-		ILockableHandler handler = world.getCapability(LocksCapabilities.LOCKABLE_HANDLER).orElse(null);
+		ILockableStorage st = LocksComponents.LOCKABLE_STORAGE.get(ch);
+		ILockableHandler handler = LocksComponents.LOCKABLE_HANDLER.get(world);
 		// We trust that all checks pass (such as volume and intersect checks) due to this happening only during world gen
 		for(Lockable lkb : ((ILockableProvider) pChunk).getLockables())
 		{
+			if(lkb.tr==null){
+				continue;
+			}
+
 			st.add(lkb);
 			handler.getLoaded().put(lkb.id, lkb);
 			lkb.addObserver(handler);
-			LocksNetwork.MAIN.send(PacketDistributor.TRACKING_CHUNK.with(() -> ch), new AddLockableToChunkPacket(lkb, ch));
+//			AddLockableToChunkPacket.execute(new AddLockableToChunkPacket(lkb, ch), world);
+			world.getServer().getPlayerList().players.forEach(player -> {
+				ServerPlayNetworking.send(player,new AddLockableToChunkPacket(lkb, ch));
+			});
 		}
 	}
 }

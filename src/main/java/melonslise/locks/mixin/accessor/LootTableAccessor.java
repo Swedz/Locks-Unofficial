@@ -10,6 +10,9 @@ import java.util.List;
 @Mixin(LootTable.class)
 public interface LootTableAccessor
 {
-	@Accessor
+	@Accessor("pools")
 	List<LootPool> getPools();
+
+	@Accessor("pools")
+	void setPools(List<LootPool> pools);
 }

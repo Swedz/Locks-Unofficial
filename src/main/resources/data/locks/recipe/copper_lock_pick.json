@@ -1,0 +1,21 @@
+{
+	"type": "minecraft:crafting_shaped",
+	"pattern":
+	[
+		" II",
+		" I ",
+		"I  "
+	],
+	"key":
+	{
+		"I":
+		{
+			"item": "minecraft:copper_ingot"
+		}
+	},
+	"result":
+	{
+		"id": "locks:copper_lock_pick",
+		"count": 2
+	}
+}

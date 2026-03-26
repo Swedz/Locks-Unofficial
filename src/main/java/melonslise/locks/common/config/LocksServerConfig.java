@@ -5,25 +5,47 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
-import net.minecraftforge.common.ForgeConfigSpec;
 
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 public class LocksServerConfig {
-    public static final ForgeConfigSpec SPEC;
+    public static final Supplier<Integer> MAX_LOCKABLE_VOLUME = () -> 6;
+    public static final Supplier<List<? extends String>> LOCKABLE_BLOCKS = () -> Lists.newArrayList(
+            ".*chest",
+            ".*barrel",
+            ".*hopper",
+            ".*door",
+            ".*trapdoor",
+            ".*fence_gate",
+            ".*shulker_box",
+            "tfc:wood/chest/.*",
+            "afc:wood/chest/.*",
+            "tfc:wood/door/.*",
+            "afc:wood/door/.*",
+            "tfc:wood/trapdoor/.*",
+            "afc:wood/trapdoor/.*",
+            "tfc:wood/fence_gate/.*",
+            "afc:wood/fence_gate/.*");
+    public static final Supplier<Boolean> ALLOW_REMOVING_LOCKS = () -> true;
+    public static final Supplier<Boolean> PROTECT_LOCKABLES = () -> true;
+    public static final Supplier<Boolean> EASY_LOCK = () -> true;
+    public static final Supplier<Boolean> STRONG_PREVENTION = () -> false;
+    // TODO config
+    /*public static final ModConfigSpec SPEC;
 
-    public static final ForgeConfigSpec.IntValue MAX_LOCKABLE_VOLUME;
-    public static final ForgeConfigSpec.ConfigValue<List<? extends String>> LOCKABLE_BLOCKS;
-    public static final ForgeConfigSpec.BooleanValue ALLOW_REMOVING_LOCKS;
-    public static final ForgeConfigSpec.BooleanValue PROTECT_LOCKABLES;
-    public static final ForgeConfigSpec.BooleanValue EASY_LOCK;
-    public static final ForgeConfigSpec.BooleanValue STRONG_PREVENTION;
+    public static final ModConfigSpec.IntValue MAX_LOCKABLE_VOLUME;
+    public static final ModConfigSpec.ConfigValue<List<? extends String>> LOCKABLE_BLOCKS;
+    public static final ModConfigSpec.BooleanValue ALLOW_REMOVING_LOCKS;
+    public static final ModConfigSpec.BooleanValue PROTECT_LOCKABLES;
+    public static final ModConfigSpec.BooleanValue EASY_LOCK;
+    public static final ModConfigSpec.BooleanValue STRONG_PREVENTION;*/
 
     public static Pattern[] lockableBlocks;
 
-    static {
-        ForgeConfigSpec.Builder cfg = new ForgeConfigSpec.Builder();
+    /*static {
+        ModConfigSpec.Builder cfg = new ModConfigSpec.Builder();
 
         MAX_LOCKABLE_VOLUME = cfg
                 .comment("Maximum amount of blocks that can be locked at once")
@@ -50,7 +72,7 @@ public class LocksServerConfig {
                 .comment("使用更强的检查来防止上锁方块被破坏，兼容性未知")
                 .define("Stronger Prevention", false);
         SPEC = cfg.build();
-    }
+    }*/
 
     private LocksServerConfig() {
     }
@@ -60,6 +82,9 @@ public class LocksServerConfig {
     }
 
     public static boolean canLock(Level world, BlockPos pos) {
+        if(lockableBlocks==null){
+            init();
+        }
         Block block = world.getBlockState(pos).getBlock();
         String name = BuiltInRegistries.BLOCK.getKey(block).toString();
         for (Pattern p : lockableBlocks) {

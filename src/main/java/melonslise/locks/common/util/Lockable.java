@@ -1,27 +1,73 @@
 package melonslise.locks.common.util;
 
-import melonslise.locks.common.init.LocksCapabilities;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import melonslise.locks.common.init.LocksComponents;
 import melonslise.locks.common.item.LockItem;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.api.distmarker.OnlyIn;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Observable;
+import java.util.Observer;
 
 public class Lockable extends Observable implements Observer
 {
+	public static final Codec<LockableRecord> CODEC = RecordCodecBuilder.create(objectInstance ->
+			objectInstance.group(
+					Cuboid6i.CODEC.fieldOf("bb").forGetter(LockableRecord::bb),
+					Lock.CODEC.fieldOf("lock").forGetter(LockableRecord::lock),
+					Codec.INT.fieldOf("tr").forGetter(LockableRecord::tr),
+					ItemStack.CODEC.fieldOf("stack").forGetter(LockableRecord::stack),
+					Codec.INT.fieldOf("id").forGetter(LockableRecord::id)
+			).apply(objectInstance, LockableRecord::new)
+	);
+
+	public static final StreamCodec<RegistryFriendlyByteBuf,LockableRecord> STREAM_CODEC = StreamCodec.composite(
+			Cuboid6i.STREAM_CODEC,LockableRecord::bb,
+			Lock.STREAM_CODEC,LockableRecord::lock,
+			ByteBufCodecs.INT,LockableRecord::tr,
+			ItemStack.STREAM_CODEC,LockableRecord::stack,
+			ByteBufCodecs.INT,LockableRecord::id,
+			LockableRecord::new
+	);
+
+
+	public record LockableRecord(
+			 Cuboid6i bb,
+			 Lock.LockRecord lock,
+			 int tr,
+			 ItemStack stack,
+			 int id
+	){}
+
+	public LockableRecord toRecord(){
+		return new LockableRecord(this.bb, this.lock.lockRecord, this.tr.ordinal(), this.stack, this.id);
+	}
+
+
+
 	public static class State
 	{
 		public static final AABB
@@ -51,14 +97,14 @@ public class Lockable extends Observable implements Observer
 			this.bb = bb;
 		}
 
-		@OnlyIn(Dist.CLIENT)
+		@Environment(EnvType.CLIENT)
 		public boolean inView(Frustum ch)
 		{
 			AABB aabb = new AABB(this.bb.minX, this.bb.minY, this.bb.minZ, this.bb.maxX, this.bb.maxY, this.bb.maxZ);
 			return ch.isVisible(aabb);
 		}
 
-		@OnlyIn(Dist.CLIENT)
+		@Environment(EnvType.CLIENT)
 		public boolean inRange(Vec3 pos)
 		{
 			Minecraft mc = Minecraft.getInstance();
@@ -78,9 +124,10 @@ public class Lockable extends Observable implements Observer
 
 	public Map<List<BlockState>, State> cache = new HashMap<>(6);
 
+
 	public Lockable(Cuboid6i bb, Lock lock, Transform tr, ItemStack stack, Level world)
 	{
-		this(bb, lock, tr, stack, world.getCapability(LocksCapabilities.LOCKABLE_HANDLER).orElse(null).nextId());
+		this(bb, lock, tr, stack, LocksComponents.LOCKABLE_HANDLER.get(world).nextId());
 	}
 
 	public Lockable(Cuboid6i bb, Lock lock, Transform tr, ItemStack stack, int id)
@@ -92,21 +139,31 @@ public class Lockable extends Observable implements Observer
 		this.id = id;
 		lock.addObserver(this);
 	}
+	public Lockable(LockableRecord lockableRecord)
+	{
+		this.bb = lockableRecord.bb;
+		this.lock = new Lock(lockableRecord.lock);
+		this.tr = Transform.values()[lockableRecord.tr];
+		this.stack = lockableRecord.stack;
+		this.id = lockableRecord.id;
+		lock.addObserver(this);
+	}
 
 	public static final String KEY_BB = "Bb", KEY_LOCK = "Lock", KEY_TRANSFORM = "Transform", KEY_STACK = "Stack", KEY_ID = "Id";
 
-	public static Lockable fromNbt(CompoundTag nbt)
+	public static Lockable fromNbt(HolderLookup.Provider provider, CompoundTag nbt)
 	{
-		return new Lockable(Cuboid6i.fromNbt(nbt.getCompound(KEY_BB)), Lock.fromNbt(nbt.getCompound(KEY_LOCK)), Transform.values()[(int) nbt.getByte(KEY_TRANSFORM)], ItemStack.of(nbt.getCompound(KEY_STACK)), nbt.getInt(KEY_ID));
+		return new Lockable(Cuboid6i.fromNbt(nbt.getCompound(KEY_BB)), Lock.fromNbt(nbt.getCompound(KEY_LOCK)), Transform.values()[(int) nbt.getByte(KEY_TRANSFORM)],
+				ItemStack.parseOptional(provider,nbt.getCompound(KEY_STACK)), nbt.getInt(KEY_ID));
 	}
 
-	public static CompoundTag toNbt(Lockable lkb)
+	public static CompoundTag toNbt(HolderLookup.Provider provider,Lockable lkb)
 	{
 		CompoundTag nbt = new CompoundTag();
 		nbt.put(KEY_BB, Cuboid6i.toNbt(lkb.bb));
 		nbt.put(KEY_LOCK, Lock.toNbt(lkb.lock));
 		nbt.putByte(KEY_TRANSFORM, (byte) lkb.tr.ordinal());
-		nbt.put(KEY_STACK, lkb.stack.serializeNBT());
+		nbt.put(KEY_STACK, lkb.stack.save(provider));
 		nbt.putInt(KEY_ID, lkb.id);
 		return nbt;
 	}
@@ -116,26 +173,12 @@ public class Lockable extends Observable implements Observer
 		return nbt.getInt(KEY_ID);
 	}
 
-	public static Lockable fromBuf(FriendlyByteBuf buf)
-	{
-		return new Lockable(Cuboid6i.fromBuf(buf), Lock.fromBuf(buf), buf.readEnum(Transform.class), buf.readItem(), buf.readInt());
-	}
-
-	public static void toBuf(FriendlyByteBuf buf, Lockable lkb)
-	{
-		Cuboid6i.toBuf(buf, lkb.bb);
-		Lock.toBuf(buf, lkb.lock);
-		buf.writeEnum(lkb.tr);
-		buf.writeItem(lkb.stack);
-		buf.writeInt(lkb.id);
-	}
-
 	@Override
 	public void update(Observable lock, Object data)
 	{
 		this.setChanged();
 		this.notifyObservers();
-		LockItem.setOpen(this.stack, !this.lock.locked);
+		LockItem.setOpen(this.stack, !this.lock.lockRecord.locked());
 	}
 
 	public void tick()
@@ -156,7 +199,8 @@ public class Lockable extends Observable implements Observer
 		List<BlockState> states = new ArrayList<>(this.bb.volume());
 		for(BlockPos pos : this.bb.getContainedPos())
 		{
-			if(!world.hasChunkAt(pos))
+			ChunkPos chunkPos = new ChunkPos(pos);
+			if(!world.hasChunk(chunkPos.x, chunkPos.z))
 				return null;
 			states.add(world.getBlockState(pos));
 		}

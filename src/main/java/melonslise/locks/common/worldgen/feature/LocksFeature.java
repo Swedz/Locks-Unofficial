@@ -7,7 +7,7 @@ import net.minecraft.world.level.levelgen.feature.configurations.FeatureConfigur
 import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
 import org.jetbrains.annotations.NotNull;
 
-public class LocksFeature extends Feature<NoneFeatureConfiguration> {
+    public class LocksFeature extends Feature<NoneFeatureConfiguration> {
     public LocksFeature(Codec<NoneFeatureConfiguration> pCodec) {
         super(pCodec);
     }
